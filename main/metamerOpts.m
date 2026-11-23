@@ -22,6 +22,16 @@ function opts = metamerOpts(oim,varargin)
 % size / eccentricity of 0.75
 % and a circumferential aspect ratio of 1
 %
+% opts = metamerOpts(oim,'windowType=custom');
+% opts.windows.customWindow = mask;
+% uses one user-supplied pooling window; set it before calling mkImMasks.
+% mask must be a real numeric or logical matrix matching the image height
+% and width, with finite values in [0,1] and at least one positive value.
+% Binary masks define hard regions; fractional values define soft weights.
+% An all-ones mask pools over the whole image. Windows are smoothed and
+% downsampled across pyramid scales; synthesis blends original-image
+% information into areas outside the window at each scale.
+%
 % metamerOpts('Nsc=3','Nor=3')
 % uses only 3 scales and 2 orientations for V1 filters
 %
@@ -34,7 +44,7 @@ function opts = metamerOpts(oim,varargin)
 % Nor - number of orientations in V1 stage
 % randState - random seed state (empty to use clock)
 % nIters - synthesis iterations
-% windowType - window functions (radial or square)
+% windowType - window functions (radial, square, or custom)
 %
 % freeman, 3/8/13
 %-----------------------------------------
@@ -103,6 +113,8 @@ case 'radial'
 case 'square'
   opts.windows.nSquares = nSquares;
   opts.saveFile = sprintf('%gx%g_s%gx%g_o%g',opts.szx,opts.szy,opts.windows.nSquares(1),opts.windows.nSquares(2),opts.windows.overlap);
+case 'custom'
+  opts.saveFile = sprintf('%gx%g_custom',opts.szx,opts.szy);
 otherwise
   error('(metamerOpts) invalid window function setting');
 end

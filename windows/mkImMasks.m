@@ -36,6 +36,26 @@ case 'square'
     thisSz = scales(1,:);
     m.scale{1}.size = [thisSz(2), thisSz(1)];
     m.scale{1}.maskMat = mkMasksSquare(thisSz,opts.windows,opts.verbose);
+case 'custom'
+    if ~isfield(opts.windows,'customWindow')
+        error('mkImMasks:MissingCustomWindow', ...
+            'Set opts.windows.customWindow before calling mkImMasks.');
+    end
+    window = opts.windows.customWindow;
+    validateattributes(window,{'numeric','logical'}, ...
+        {'real','finite','2d','size',[opts.szy opts.szx]}, ...
+        'mkImMasks','opts.windows.customWindow');
+    if any(window(:) < 0 | window(:) > 1)
+        error('mkImMasks:InvalidCustomWindowRange', ...
+            'opts.windows.customWindow values must be between zero and one.');
+    end
+    if ~any(window(:) > 0)
+        error('mkImMasks:EmptyCustomWindow', ...
+            'opts.windows.customWindow must contain at least one positive value.');
+    end
+    thisSz = scales(1,:);
+    m.scale{1}.size = [thisSz(2), thisSz(1)];
+    m.scale{1}.maskMat(1,:,:) = double(window);
 end
 m.scale{1}.nMasks = size(m.scale{1}.maskMat,1);
 
