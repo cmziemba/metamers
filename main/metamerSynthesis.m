@@ -734,11 +734,13 @@ for niter=1:opts.nIters
     imagesc(change); drawnow; title(sprintf('range is [%g %g]',max(vector(change)),min(vector(change)))); axis image off;
     
     % compute all statistics on current image
-    [tmpparams] = metamerAnalysis(opts,m,im);
+    debugOpts = opts;
+    debugOpts.verbose = 0;
+    tmpparams = metamerAnalysis(im,m,debugOpts);
     
     % compare all statistics to desired ones
     for iw = 1:m.scale{1}.nMasks
-      statg0tmp = tmpparams.synthesis.pixelStats(:,iw);
+      statg0tmp = tmpparams.pixelStats(:,iw);
       margl = [mean0(iw) var0(iw) skew0(iw) kurt0(iw)];
       margltmp = [statg0tmp(1) statg0tmp(2) statg0tmp(3) statg0tmp(4)];
       params.snr.margl(niter,iw) = snr(margl,margltmp-margl);
@@ -746,7 +748,7 @@ for niter=1:opts.nIters
     
     for nsc=Nsc+1:-1:1
       for iw = 1:m.scale{nsc}.nMasks
-        tmpSignal = tmpparams.synthesis.autoCorrReal.scale{nsc}.mask{iw};
+        tmpSignal = tmpparams.autoCorrReal.scale{nsc}.mask{iw};
         signal = acr0.scale{nsc}.mask{iw};
         params.snr.autoCorrReal(niter,iw,nsc) = snr(signal,signal - tmpSignal);
       end
@@ -755,7 +757,7 @@ for niter=1:opts.nIters
     for nsc=Nsc:-1:1
       for nor=1:Nor
         for iw=1:m.scale{nsc}.nMasks
-          tmpSignal = tmpparams.synthesis.autoCorrMag.scale{nsc}.ori{nor}.mask{iw};
+          tmpSignal = tmpparams.autoCorrMag.scale{nsc}.ori{nor}.mask{iw};
           signal = ace0.scale{nsc}.ori{nor}.mask{iw};
           params.snr.autoCorrMag(niter,iw,nsc,nor) = snr(signal,signal - tmpSignal);
         end
@@ -764,7 +766,7 @@ for niter=1:opts.nIters
     
     for nsc=Nsc:-1:1
       for iw = 1:m.scale{nsc}.nMasks
-        tmpSignal = tmpparams.synthesis.cousinMagCorr.scale{nsc}.mask{iw};
+        tmpSignal = tmpparams.cousinMagCorr.scale{nsc}.mask{iw};
         signal = C0.scale{nsc}.mask{iw};
         params.snr.cousinMagCorr(niter,iw,nsc) = snr(signal,signal - tmpSignal);
       end
@@ -772,7 +774,7 @@ for niter=1:opts.nIters
     
     for nsc=Nsc-1:-1:1
       for iw = 1:m.scale{nsc}.nMasks
-        tmpSignal = tmpparams.synthesis.parentMagCorr.scale{nsc}.mask{iw};
+        tmpSignal = tmpparams.parentMagCorr.scale{nsc}.mask{iw};
         signal = Cx0.scale{nsc}.mask{iw};
         params.snr.parentMagCorr(niter,iw,nsc) = snr(signal,signal - tmpSignal);
       end
@@ -780,7 +782,7 @@ for niter=1:opts.nIters
     
     for nsc=Nsc:-1:1
       for iw=1:m.scale{nsc}.nMasks
-        tmpSignal = tmpparams.synthesis.parentRealCorr.scale{nsc}.mask{iw};
+        tmpSignal = tmpparams.parentRealCorr.scale{nsc}.mask{iw};
         signal = Crx0.scale{nsc}.mask{iw};
         params.snr.parentRealCorr(niter,iw,nsc) = snr(signal,signal - tmpSignal);
       end
@@ -788,7 +790,7 @@ for niter=1:opts.nIters
     
     for nsc=Nsc:-1:1
       for iw=1:m.scale{nsc}.nMasks
-        tmpSignal = tmpparams.synthesis.cousinRealCorr.scale{nsc}.mask{iw};
+        tmpSignal = tmpparams.cousinRealCorr.scale{nsc}.mask{iw};
         signal = Cr0.scale{nsc}.mask{iw};
         params.snr.cousinRealCorr(niter,iw,nsc) = snr(signal,signal - tmpSignal);
       end
@@ -796,10 +798,10 @@ for niter=1:opts.nIters
     
     
     for iband=1:size(oimpind,1);
-      for iw=1:size(tmpparams.synthesis.magMeans.band{iband},1)
-        tmpSignal = tmpparams.synthesis.magMeans.band{iband}(iw);
+      for iw=1:size(tmpparams.magMeans.band{iband},1)
+        tmpSignal = tmpparams.magMeans.band{iband}(iw);
         signal = magMeans0.band{iband}(iw);
-        params.snr.magMeans(niter,nband,iw) = snr(signal,signal - tmpSignal);
+        params.snr.magMeans(niter,iband,iw) = snr(signal,signal - tmpSignal);
       end
     end
     
