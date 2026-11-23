@@ -1,0 +1,18 @@
+# macOS metadata
+.DS_Store
+._*
+
+# MATLAB autosave, editor backups, and local session state
+*.asv
+*.m~
+*.autosave
+matlab_workspace.mat
+java.log.*
+
+# Temporary copies used to reconcile historical versions
+/local-copies/
+
+# Generated synthesis output (use outputs/ for new runs)
+/outputs/
+*_original.png
+*_iter_[0-9]*.png
