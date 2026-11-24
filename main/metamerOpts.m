@@ -32,6 +32,14 @@ function opts = metamerOpts(oim,varargin)
 % downsampled across pyramid scales; synthesis blends original-image
 % information into areas outside the window at each scale.
 %
+% opts = metamerOpts(oim,'windowType=customPlusComplement');
+% opts.windows.customWindow = mask;
+% uses two pooling regions: mask and 1-mask. Both regions undergo synthesis.
+% The same mask requirements apply, but an all-ones mask is also invalid
+% because the complement must have at least one positive value.
+% Binary masks define separate regions; fractional values define overlapping
+% weighted regions. Both windows are smoothed and downsampled across scales.
+%
 % metamerOpts('Nsc=3','Nor=3')
 % uses only 3 scales and 2 orientations for V1 filters
 %
@@ -44,7 +52,7 @@ function opts = metamerOpts(oim,varargin)
 % Nor - number of orientations in V1 stage
 % randState - random seed state (empty to use clock)
 % nIters - synthesis iterations
-% windowType - window functions (radial, square, or custom)
+% windowType - window functions (radial, square, custom, or customPlusComplement)
 %
 % freeman, 3/8/13
 %-----------------------------------------
@@ -115,6 +123,8 @@ case 'square'
   opts.saveFile = sprintf('%gx%g_s%gx%g_o%g',opts.szx,opts.szy,opts.windows.nSquares(1),opts.windows.nSquares(2),opts.windows.overlap);
 case 'custom'
   opts.saveFile = sprintf('%gx%g_custom',opts.szx,opts.szy);
+case 'customPlusComplement'
+  opts.saveFile = sprintf('%gx%g_customPlusComplement',opts.szx,opts.szy);
 otherwise
   error('(metamerOpts) invalid window function setting');
 end

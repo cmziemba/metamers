@@ -36,7 +36,7 @@ case 'square'
     thisSz = scales(1,:);
     m.scale{1}.size = [thisSz(2), thisSz(1)];
     m.scale{1}.maskMat = mkMasksSquare(thisSz,opts.windows,opts.verbose);
-case 'custom'
+case {'custom','customPlusComplement'}
     if ~isfield(opts.windows,'customWindow')
         error('mkImMasks:MissingCustomWindow', ...
             'Set opts.windows.customWindow before calling mkImMasks.');
@@ -56,6 +56,13 @@ case 'custom'
     thisSz = scales(1,:);
     m.scale{1}.size = [thisSz(2), thisSz(1)];
     m.scale{1}.maskMat(1,:,:) = double(window);
+    if strcmp(opts.windows.windowType,'customPlusComplement')
+        if ~any(window(:) < 1)
+            error('mkImMasks:EmptyCustomComplement', ...
+                'The complement of opts.windows.customWindow must contain at least one positive value.');
+        end
+        m.scale{1}.maskMat(2,:,:) = 1-double(window);
+    end
 end
 m.scale{1}.nMasks = size(m.scale{1}.maskMat,1);
 
