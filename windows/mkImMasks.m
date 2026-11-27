@@ -36,7 +36,7 @@ case 'square'
     thisSz = scales(1,:);
     m.scale{1}.size = [thisSz(2), thisSz(1)];
     m.scale{1}.maskMat = mkMasksSquare(thisSz,opts.windows,opts.verbose);
-case {'custom','customPlusComplement'}
+case {'custom','customPlusComplement','customBlended'}
     if ~isfield(opts.windows,'customWindow')
         error('mkImMasks:MissingCustomWindow', ...
             'Set opts.windows.customWindow before calling mkImMasks.');
@@ -53,15 +53,41 @@ case {'custom','customPlusComplement'}
         error('mkImMasks:EmptyCustomWindow', ...
             'opts.windows.customWindow must contain at least one positive value.');
     end
+    window = double(window);
+    if strcmp(opts.windows.windowType,'customBlended')
+        if any(window(:) ~= 0 & window(:) ~= 1)
+            error('mkImMasks:NonbinaryCustomWindow', ...
+                'customBlended requires a binary opts.windows.customWindow.');
+        end
+        validateattributes(opts.windows.blurLevel,{'numeric'}, ...
+            {'real','finite','scalar','integer','nonnegative'}, ...
+            'mkImMasks','opts.windows.blurLevel');
+        validateattributes(opts.windows.closingRadius,{'numeric'}, ...
+            {'real','finite','scalar','integer','nonnegative'}, ...
+            'mkImMasks','opts.windows.closingRadius');
+        if opts.windows.closingRadius > 0
+            window = double(imclose(logical(window),strel('disk',opts.windows.closingRadius)));
+        end
+        window = blur(window,opts.windows.blurLevel);
+        window = window/max(window(:));
+        if ~any(window(:) == 0)
+            error('mkImMasks:EmptyFarBackground', ...
+                ['customBlended needs zero-valued background after blurring; ' ...
+                 'reduce closingRadius or blurLevel, or add padding.']);
+        end
+    end
     thisSz = scales(1,:);
     m.scale{1}.size = [thisSz(2), thisSz(1)];
-    m.scale{1}.maskMat(1,:,:) = double(window);
-    if strcmp(opts.windows.windowType,'customPlusComplement')
+    m.scale{1}.maskMat(1,:,:) = window;
+    if ~strcmp(opts.windows.windowType,'custom')
         if ~any(window(:) < 1)
             error('mkImMasks:EmptyCustomComplement', ...
                 'The complement of opts.windows.customWindow must contain at least one positive value.');
         end
-        m.scale{1}.maskMat(2,:,:) = 1-double(window);
+        m.scale{1}.maskMat(2,:,:) = 1-window;
+    end
+    if strcmp(opts.windows.windowType,'customBlended')
+        m.scale{1}.maskMat(3,:,:) = blur(double(window == 0),opts.windows.blurLevel);
     end
 end
 m.scale{1}.nMasks = size(m.scale{1}.maskMat,1);
@@ -78,6 +104,15 @@ for imask=1:m.scale{1}.nMasks
     [maskpyr maskpind] = buildGpyr(tmp);
     for insc=2:Nsc+1
         m.scale{insc}.maskMat(imask,:,:) = pyrBand(maskpyr,maskpind,insc)/2^(insc-1);
+    end
+end
+
+% Normalize after downsampling, so the windows sum to one at every scale.
+% Do this before deriving any pooling weights or support information.
+if strcmp(opts.windows.windowType,'customBlended')
+    for insc=1:Nsc+1
+        windows = m.scale{insc}.maskMat;
+        m.scale{insc}.maskMat = bsxfun(@rdivide,windows,sum(windows,1));
     end
 end
 

@@ -40,6 +40,25 @@ function opts = metamerOpts(oim,varargin)
 % Binary masks define separate regions; fractional values define overlapping
 % weighted regions. Both windows are smoothed and downsampled across scales.
 %
+% opts = metamerOpts(oim,'windowType=customBlended','blurLevel=3');
+% opts.windows.customWindow = binaryMask;
+% blurs a binary mask and divides it by its peak to create a soft window A.
+% Pools over A, 1-A, and blur(double(A == 0),blurLevel). The third window
+% constrains the far background to its statistics in the original image;
+% a uniform gray input background is needed to encourage uniform gray output.
+% blurLevel defaults to 3 and specifies matlabPyrTools downsampling/upsampling
+% levels, not Gaussian sigma.
+% closingRadius defaults to 0 (no morphological closing). Positive integer
+% radii apply disk-based closing to the binary mask before blurring, filling
+% holes and bridging gaps/concavities; this requires Image Processing Toolbox.
+% The radius is in input-image pixels, not the disk diameter. For roughly
+% 512x512 images, closingRadius=100 is a useful starting point for reducing
+% preservation of detailed object contours; adjust for object size and shape.
+% The three windows are divided by their pointwise sum at every pyramid
+% scale before analysis and synthesis.
+% The input must contain both zero and one, with enough background/padding
+% that A has some exactly-zero pixels after blurring.
+%
 % metamerOpts('Nsc=3','Nor=3')
 % uses only 3 scales and 2 orientations for V1 filters
 %
@@ -53,8 +72,12 @@ function opts = metamerOpts(oim,varargin)
 % randState - random seed state (empty to use clock)
 % nIters - synthesis iterations
 % windowType - window functions (radial, square, custom, or customPlusComplement)
+%              also customBlended (see above)
+% blurLevel - customBlended blur levels (nonnegative integer; default 3)
+% closingRadius - customBlended closing disk radius in pixels (default 0)
 %
 % freeman, 3/8/13
+% modified, ziemba 11/26
 %-----------------------------------------
 
 eval(evalargs(varargin))
@@ -125,6 +148,17 @@ case 'custom'
   opts.saveFile = sprintf('%gx%g_custom',opts.szx,opts.szy);
 case 'customPlusComplement'
   opts.saveFile = sprintf('%gx%g_customPlusComplement',opts.szx,opts.szy);
+case 'customBlended'
+  if ieNotDefined('blurLevel'); blurLevel = 3; end
+  if ieNotDefined('closingRadius'); closingRadius = 0; end
+  validateattributes(blurLevel,{'numeric'}, ...
+      {'real','finite','scalar','integer','nonnegative'},'metamerOpts','blurLevel');
+  validateattributes(closingRadius,{'numeric'}, ...
+      {'real','finite','scalar','integer','nonnegative'},'metamerOpts','closingRadius');
+  opts.windows.blurLevel = blurLevel;
+  opts.windows.closingRadius = closingRadius;
+  opts.saveFile = sprintf('%gx%g_customBlended_b%g_c%g', ...
+      opts.szx,opts.szy,blurLevel,closingRadius);
 otherwise
   error('(metamerOpts) invalid window function setting');
 end
