@@ -9,18 +9,34 @@ function im = metamerSynthesis(params,seed,m,opts)
 % a set of tiling regions defined by window functions
 % (see metamerParams.m and metamerAnalysis.m)
 %
-% params: structure of model parameters (see metamerAnalysis.m)
+% params: complete model parameter structure from metamerAnalysis
+%         (including fields for disabled groups, used for diagnostics and setup)
 % seed: can specify the size of the synthetic image ([x,y])
 %       the size and setting of the random number generator ([x,y,n])
 %       or a seed image (2d matrix)
 % m: structure of window functions
 % opts: structure of options
+% opts.cmask: four binary entries selecting (1) higher-order marginals/range,
+%   (2) real spatial autocorrelations, (3) magnitude statistics, and
+%   (4) real orientation/scale correlations. Default: all enabled.
+%   See metamerOpts for group definitions. Mean/variance adjustments remain
+%   active; disabled groups are still measured by the debugging diagnostics.
 %
 % im: syntheiszed image
 %
 % freeman, created 1/29/2009
 % freeman, released 3/8/2013
 %-----------------------------------------
+
+% If no cmask field, synthesize with all constraint groups enabled.
+if isfield(opts,'cmask')
+  cmask = opts.cmask;
+else
+  cmask = ones(1,4);
+end
+validateattributes(cmask,{'numeric','logical'}, ...
+    {'real','finite','vector','numel',4,'binary'},'metamerSynthesis','opts.cmask');
+cmask = reshape(cmask,1,4);
 
 % set gradient rate parameters
 NiterperW = 2;
@@ -225,7 +241,9 @@ for niter=1:opts.nIters
   
   for niterw=1:NiterperW(Nsc+1)
     
-    im = wmodacorr2(im,targetAcorr,W.scaleSq{Nsc+1},W.scaleSqrt{Nsc+1},epLowVar,1,W.Na{Nsc+1},W.ind{Nsc+1},W.sz{Nsc+1},W.scale{Nsc+1});
+    if cmask(2)
+      im = wmodacorr2(im,targetAcorr,W.scaleSq{Nsc+1},W.scaleSqrt{Nsc+1},epLowVar,1,W.Na{Nsc+1},W.ind{Nsc+1},W.sz{Nsc+1},W.scale{Nsc+1});
+    end
     im = wmodmean2(im,targetMeans,W.scale{Nsc+1},preCalcInv);
     
     if opts.debugging
@@ -252,33 +270,36 @@ for niter=1:opts.nIters
   Wtmp = W.scale{Nsc+1}(:,goodinds);
   Wsumtmp = W.sum{Nsc+1}(goodinds);
   
-  for niterw=1:NiterSkew
-    im = wmodskew2(im,targetSkew(goodinds),Wtmp,Wsumtmp,1,epPixSkew(Nsc+1),Nsc+1);
-    im = wmodmean2(im,targetMeans,W.scale{Nsc+1},preCalcInv);
-    if opts.debugging
-      for iw=1:nW(Nsc+1)
-        w = W.scale{Nsc+1}(:,iw);
-        skewSNR(iw,niterw) = (targetSkew(iw)-wskew2(im,w))^2;
+  if cmask(1)
+    for niterw=1:NiterSkew
+      im = wmodskew2(im,targetSkew(goodinds),Wtmp,Wsumtmp,1,epPixSkew(Nsc+1),Nsc+1);
+      im = wmodmean2(im,targetMeans,W.scale{Nsc+1},preCalcInv);
+      if opts.debugging
+        for iw=1:nW(Nsc+1)
+          w = W.scale{Nsc+1}(:,iw);
+          skewSNR(iw,niterw) = (targetSkew(iw)-wskew2(im,w))^2;
+        end
+        axes(ax(5)); plot(skewSNR'); drawnow;
+        axes(ax(2)); imagesc(reshape(im,sqrt(length(im)), sqrt(length(im))));
       end
-      axes(ax(5)); plot(skewSNR'); drawnow;
-      axes(ax(2)); imagesc(reshape(im,sqrt(length(im)), sqrt(length(im))));
     end
-  end    
   
-  for niterw=1:NiterKurt
-    im = wmodkurt2(im,targetKurt(goodinds),Wtmp,Wsumtmp,1,epPixKurt(Nsc+1),Nsc+1);
-    im = wmodmean2(im,targetMeans,W.scale{Nsc+1},preCalcInv);
-    if opts.debugging
-      for iw=1:nW(Nsc+1)
-        w = W.scale{Nsc+1}(:,iw);
-        kurtSNR(iw,niterw) = (targetKurt(iw)-wkurt2(im,w))^2;
-      end
+    for niterw=1:NiterKurt
+      im = wmodkurt2(im,targetKurt(goodinds),Wtmp,Wsumtmp,1,epPixKurt(Nsc+1),Nsc+1);
+      im = wmodmean2(im,targetMeans,W.scale{Nsc+1},preCalcInv);
+      if opts.debugging
+        for iw=1:nW(Nsc+1)
+          w = W.scale{Nsc+1}(:,iw);
+          kurtSNR(iw,niterw) = (targetKurt(iw)-wkurt2(im,w))^2;
+        end
       
-      axes(ax(6)); plot(kurtSNR'); drawnow;
-      axes(ax(2)); imagesc(reshape(im,sqrt(length(im)),sqrt(length(im))));
+        axes(ax(6)); plot(kurtSNR'); drawnow;
+        axes(ax(2)); imagesc(reshape(im,sqrt(length(im)),sqrt(length(im))));
+      end
     end
-  end
   
+  end
+
   im = reshape(im,pind(nband,1),pind(nband,2));
   
   % coarse-to-fine loop
@@ -311,170 +332,179 @@ for niter=1:opts.nIters
       parents = [];
     end
     
-    cousins = reshape(apyr(cousinInd), [cousinSz Nor]);
-    nc = size(cousins,2); np = size(parents,2);
-    cousinsnew = zeros(size(cousins));
-    
-    for iw = 1:nW(nsc)
-      w = W.scale{nsc}(:,iw);
-      sqw = sqrt(w);
-      
-      if np == 0
-        for inc=1:nc
-          tmpmean(inc) = wmean2(cousins(:,inc),w);
-          cousinstmp(:,inc) = (cousins(:,inc) - tmpmean(inc)).*sqw;
-        end
-        [cousinstmp] = adjustCorr1s(cousinstmp, C0.scale{nsc}.mask{iw}(1:nc,1:nc),2);
-        cousinstmp = real(cousinstmp);
-      else
-        for inc=1:nc
-          tmpmean(inc) = wmean2(cousins(:,inc),w);
-          cousinstmp(:,inc) = (cousins(:,inc) - tmpmean(inc)).*sqw;
-        end
-        for inp=1:np
-          parentstmp(:,inp) = (parents(:,inp) - wmean2(parents(:,inp),w)).*sqw;
-        end
-        warning('off');
-        cousinstmp = adjustCorr2s(cousinstmp, C0.scale{nsc}.mask{iw}(1:nc,1:nc), parentstmp,Cx0.scale{nsc}.mask{iw}(1:nc,1:np), 3);
-        warning('on');
-        cousinstmp = real(cousinstmp);
-      end
-
-      undow = zeros(size(w));
-      undow(sqw>0.0001) = 1./sqw(sqw>0.0001);
-      for inc=1:nc
-        cousinstmp(:,inc) = cousinstmp(:,inc).*undow + tmpmean(inc);
-        cousinstmp(:,inc) = cousinstmp(:,inc).*W.scaleUnnorm{nsc}(:,iw);
-      end
-      cousinsnew = cousinsnew + cousinstmp;
-      clear cousinstmp
-      clear tmpmean
-      clear parentstmp
-    end
-    
-    cousinsnew = real(cousinsnew);
-    ind = cousinInd;
-    apyr(ind) = vector(cousinsnew);
-    
-    for nor = 1:Nor
-      clear meanSNR
-      clear acorrSNR
-      clear skewSNR
-      clear kurtSNR
-      clear targetMeans
-      clear targetVars
-      clear targetAcorr
-      clear ch
-      
-      nband = (nsc-1)*Nor+nor+1;
-      ch = pyrBand(apyr,pind,nband);
-      [Nly Nlx] = size(ch);
-      
-      % add in original magnitudes
-      ch = ch.*W.full{nsc} + oim.mag.scale{nsc}.or{nor}.*(1-W.full{nsc});
-      
-      ch = vector(ch);
-      
-      for iw=1:nW(nsc)
-        thisNa = W.Na{nsc}(iw);
-        le = floor((thisNa-1)/2);
-        targetVars(iw) = ace0.scale{nsc}.ori{nor}.mask{iw}(le+1:le+1,le+1:le+1);
-        targetAcorr{iw} = squeeze(ace0.scale{nsc}.ori{nor}.mask{iw});
-      end
-      
-      targetMeans = magMeans0.band{nband}';
-      
-      preCalcInv = pinv(W.scale{nsc}'*W.scale{nsc});
-      
-      for niterw=1:NiterperW(nsc)
-        
-        ch = wmodacorr2(ch,targetAcorr,W.scaleSq{nsc},W.scaleSqrt{nsc},epMagVar(nsc),1,W.Na{nsc},W.ind{nsc},W.sz{nsc},W.scale{nsc});
-        ch = wmodmean2(ch,targetMeans,W.scale{nsc},preCalcInv);
-        
-        if opts.debugging
-          for iw=1:nW(nsc)
-            w = W.scale{nsc}(:,iw);
-            wSq = W.scaleSq{nsc}(:,:,iw);
-            wSqrt = W.scaleSqrt{nsc}(:,:,iw);
-            wind = W.ind{nsc}(:,iw);
-            na = W.Na{nsc}(iw);
-            %meanSNR(iw,niterw) = snr(targetMeans(iw),wmean2(ch,w) - targetMeans(iw));
-            
-            tmptarget = targetAcorr{iw};
-            tmpAcorr = wacorr2(reshape(ch,sqrt(length(ch)),sqrt(length(ch))),wSq,wSqrt,wind,na,na,0);
-            acorrSNR(iw,niterw) = snr(tmptarget,tmptarget - tmpAcorr);
-            
-            signal = targetVars(iw);
-            noise = signal - wvar2(ch,w);
-            acorrSNR(iw,niterw) = snr(signal,noise);
-            
-          end
-          axes(ax(8)); plot(acorrSNR');
-          %axes(ax(5)); plot(meanSNR');
-          axes(ax(2)); imagesc(reshape(real(ch),sqrt(length(ch)),sqrt(length(ch))));
-          colormap gray; axis image off;
-          title(sprintf('(metamerSynthesis) mag mean and var, scale %g, ori %g, iteration %g/%g',nsc,nor,niterw,NiterperW(nsc)));
-          drawnow;
-        end
-      end
-      
-      ch = real(ch);
-      ch = reshape(ch,pind(nband,1),pind(nband,2));
-      
-      ind = pyrBandIndices(pind,nband);
-      apyr(ind) = ch;
-      mag = apyr(ind);
-      mag = mag.*(mag>0);
-      pyr(ind) = pyr(ind) .* (mag./(abs(pyr(ind))+(abs(pyr(ind))<eps)));
-      
-    end
-    
-    
-    % adjust cross-correlation of real and imaginary parts at other orientations/scales
-    cousins = reshape(real(pyr(cousinInd)), [cousinSz Nor]);
-    Nrc = size(cousins,2); Nrp = size(rparents,2);
-    
-    if Nrp ~= 0
-      
-      goodinds = find((W.sum{nsc}/numel(im))>0.001);
-      
+    if cmask(3)
+      cousins = reshape(apyr(cousinInd), [cousinSz Nor]);
+      nc = size(cousins,2); np = size(parents,2);
       cousinsnew = zeros(size(cousins));
+    
       for iw = 1:nW(nsc)
-        
-        if sum(goodinds==iw)
-          
-          w = W.scale{nsc}(:,iw);
-          sqw = sqrt(w);
-          undow = zeros(size(w));
-          undow(sqw>0.0001) = 1./sqw(sqw>0.0001);
-          for inrp=1:Nrp
-            rparentstmp(:,inrp) =  (rparents(:,inrp) - wmean2(rparents(:,inrp),w)).*sqw;
+        w = W.scale{nsc}(:,iw);
+        sqw = sqrt(w);
+      
+        if np == 0
+          for inc=1:nc
+            tmpmean(inc) = wmean2(cousins(:,inc),w);
+            cousinstmp(:,inc) = (cousins(:,inc) - tmpmean(inc)).*sqw;
           end
-          for nrc = 1:Nrc
-            tmpmean(nrc) = wmean2(cousins(:,nrc),w);
-            rcousinstmp(:,nrc) = (cousins(:,nrc) - tmpmean(nrc)).*sqw;
-          end
-          rcousinstmp = adjustCorr2s(rcousinstmp,Cr0.scale{nsc}.mask{iw}(1:Nrc,1:Nrc),...
-            rparentstmp,Crx0.scale{nsc}.mask{iw}(1:Nrc,1:Nrp),3);
-          for nrc = 1:Nrc
-            rcousinstmp(:,nrc) = rcousinstmp(:,nrc).*undow + tmpmean(nrc);
-            rcousinstmp(:,nrc) = rcousinstmp(:,nrc).*W.scaleUnnorm{nsc}(:,iw);
-          end
-          cousinsnew = cousinsnew + rcousinstmp;
+          [cousinstmp] = adjustCorr1s(cousinstmp, C0.scale{nsc}.mask{iw}(1:nc,1:nc),2);
+          cousinstmp = real(cousinstmp);
         else
-          for nrc = 1:Nrc
-            cousinsnew(:,nrc) = cousinsnew(:,nrc) + cousins(:,nrc).*W.scaleUnnorm{nsc}(:,iw);
+          for inc=1:nc
+            tmpmean(inc) = wmean2(cousins(:,inc),w);
+            cousinstmp(:,inc) = (cousins(:,inc) - tmpmean(inc)).*sqw;
+          end
+          for inp=1:np
+            parentstmp(:,inp) = (parents(:,inp) - wmean2(parents(:,inp),w)).*sqw;
+          end
+          warning('off');
+          cousinstmp = adjustCorr2s(cousinstmp, C0.scale{nsc}.mask{iw}(1:nc,1:nc), parentstmp,Cx0.scale{nsc}.mask{iw}(1:nc,1:np), 3);
+          warning('on');
+          cousinstmp = real(cousinstmp);
+        end
+
+        undow = zeros(size(w));
+        undow(sqw>0.0001) = 1./sqw(sqw>0.0001);
+        for inc=1:nc
+          cousinstmp(:,inc) = cousinstmp(:,inc).*undow + tmpmean(inc);
+          cousinstmp(:,inc) = cousinstmp(:,inc).*W.scaleUnnorm{nsc}(:,iw);
+        end
+        cousinsnew = cousinsnew + cousinstmp;
+        clear cousinstmp
+        clear tmpmean
+        clear parentstmp
+      end
+    
+      cousinsnew = real(cousinsnew);
+      ind = cousinInd;
+      apyr(ind) = vector(cousinsnew);
+
+      for nor = 1:Nor
+        clear meanSNR
+        clear acorrSNR
+        clear skewSNR
+        clear kurtSNR
+        clear targetMeans
+        clear targetVars
+        clear targetAcorr
+        clear ch
+      
+        nband = (nsc-1)*Nor+nor+1;
+        ch = pyrBand(apyr,pind,nband);
+        [Nly Nlx] = size(ch);
+      
+        % add in original magnitudes
+        ch = ch.*W.full{nsc} + oim.mag.scale{nsc}.or{nor}.*(1-W.full{nsc});
+      
+        ch = vector(ch);
+      
+        for iw=1:nW(nsc)
+          thisNa = W.Na{nsc}(iw);
+          le = floor((thisNa-1)/2);
+          targetVars(iw) = ace0.scale{nsc}.ori{nor}.mask{iw}(le+1:le+1,le+1:le+1);
+          targetAcorr{iw} = squeeze(ace0.scale{nsc}.ori{nor}.mask{iw});
+        end
+      
+        targetMeans = magMeans0.band{nband}';
+      
+        preCalcInv = pinv(W.scale{nsc}'*W.scale{nsc});
+      
+        for niterw=1:NiterperW(nsc)
+        
+          ch = wmodacorr2(ch,targetAcorr,W.scaleSq{nsc},W.scaleSqrt{nsc},epMagVar(nsc),1,W.Na{nsc},W.ind{nsc},W.sz{nsc},W.scale{nsc});
+          ch = wmodmean2(ch,targetMeans,W.scale{nsc},preCalcInv);
+        
+          if opts.debugging
+            for iw=1:nW(nsc)
+              w = W.scale{nsc}(:,iw);
+              wSq = W.scaleSq{nsc}(:,:,iw);
+              wSqrt = W.scaleSqrt{nsc}(:,:,iw);
+              wind = W.ind{nsc}(:,iw);
+              na = W.Na{nsc}(iw);
+              %meanSNR(iw,niterw) = snr(targetMeans(iw),wmean2(ch,w) - targetMeans(iw));
+            
+              tmptarget = targetAcorr{iw};
+              tmpAcorr = wacorr2(reshape(ch,sqrt(length(ch)),sqrt(length(ch))),wSq,wSqrt,wind,na,na,0);
+              acorrSNR(iw,niterw) = snr(tmptarget,tmptarget - tmpAcorr);
+            
+              signal = targetVars(iw);
+              noise = signal - wvar2(ch,w);
+              acorrSNR(iw,niterw) = snr(signal,noise);
+            
+            end
+            axes(ax(8)); plot(acorrSNR');
+            %axes(ax(5)); plot(meanSNR');
+            axes(ax(2)); imagesc(reshape(real(ch),sqrt(length(ch)),sqrt(length(ch))));
+            colormap gray; axis image off;
+            title(sprintf('(metamerSynthesis) mag mean and var, scale %g, ori %g, iteration %g/%g',nsc,nor,niterw,NiterperW(nsc)));
+            drawnow;
           end
         end
-        
-      end
       
-      clear rparentstmp
-      clear rcousinstmp
+        ch = real(ch);
+        ch = reshape(ch,pind(nband,1),pind(nband,2));
+      
+        ind = pyrBandIndices(pind,nband);
+        apyr(ind) = ch;
+        mag = apyr(ind);
+        mag = mag.*(mag>0);
+        pyr(ind) = pyr(ind) .* (mag./(abs(pyr(ind))+(abs(pyr(ind))<eps)));
+      
+      end
+    
+    
     end
+
+    if cmask(4)
+      % adjust cross-correlation of real and imaginary parts at other orientations/scales
+      cousins = reshape(real(pyr(cousinInd)), [cousinSz Nor]);
+      Nrc = size(cousins,2); Nrp = size(rparents,2);
     
-    pyr(cousinInd) = vector(cousinsnew(1:Nor*cousinSz));
+      if Nrp ~= 0
+      
+        goodinds = find((W.sum{nsc}/numel(im))>0.001);
+      
+        cousinsnew = zeros(size(cousins));
+        for iw = 1:nW(nsc)
+        
+          if sum(goodinds==iw)
+          
+            w = W.scale{nsc}(:,iw);
+            sqw = sqrt(w);
+            undow = zeros(size(w));
+            undow(sqw>0.0001) = 1./sqw(sqw>0.0001);
+            for inrp=1:Nrp
+              rparentstmp(:,inrp) =  (rparents(:,inrp) - wmean2(rparents(:,inrp),w)).*sqw;
+            end
+            for nrc = 1:Nrc
+              tmpmean(nrc) = wmean2(cousins(:,nrc),w);
+              rcousinstmp(:,nrc) = (cousins(:,nrc) - tmpmean(nrc)).*sqw;
+            end
+            rcousinstmp = adjustCorr2s(rcousinstmp,Cr0.scale{nsc}.mask{iw}(1:Nrc,1:Nrc),...
+              rparentstmp,Crx0.scale{nsc}.mask{iw}(1:Nrc,1:Nrp),3);
+            for nrc = 1:Nrc
+              rcousinstmp(:,nrc) = rcousinstmp(:,nrc).*undow + tmpmean(nrc);
+              rcousinstmp(:,nrc) = rcousinstmp(:,nrc).*W.scaleUnnorm{nsc}(:,iw);
+            end
+            cousinsnew = cousinsnew + rcousinstmp;
+          else
+            for nrc = 1:Nrc
+              cousinsnew(:,nrc) = cousinsnew(:,nrc) + cousins(:,nrc).*W.scaleUnnorm{nsc}(:,iw);
+            end
+          end
+        
+        end
+      
+        clear rparentstmp
+        clear rcousinstmp
+      end
     
+      pyr(cousinInd) = vector(cousinsnew(1:Nor*cousinSz));
+    
+    else
+      % Preserve the real coefficients without reweighting/recombining them.
+      pyr(cousinInd) = real(pyr(cousinInd));
+    end
+
     % re-create analytic subbands
     dims = pind(firstBnum,:);
     ctr = ceil((dims+0.5)/2);
@@ -539,7 +569,9 @@ for niter=1:opts.nIters
     
     for niterw=1:NiterperW(nsc)
       
-      im = wmodacorr2(im,targetAcorr,W.scaleSq{nsc},W.scaleSqrt{nsc},epResVar(nsc),1,W.Na{nsc},W.ind{nsc},W.sz{nsc},W.scale{nsc});
+      if cmask(2)
+        im = wmodacorr2(im,targetAcorr,W.scaleSq{nsc},W.scaleSqrt{nsc},epResVar(nsc),1,W.Na{nsc},W.ind{nsc},W.sz{nsc},W.scale{nsc});
+      end
       im = wmodmean2(im,targetMeans,W.scale{nsc},preCalcInv);
       
       if opts.debugging
@@ -569,7 +601,7 @@ for niter=1:opts.nIters
     
     im = real(im);
     
-    if nsc>1
+    if cmask(1) && nsc>1
 
       for niterw=1:NiterSkew
         [im skip] = wmodskew2(im,targetSkew,W.scale{nsc},W.sum{nsc},1,epPixSkew(nsc),nsc);
@@ -618,7 +650,9 @@ for niter=1:opts.nIters
   targetMHPR = (W.scale{1}'*vector(oim.HPR))';
   preCalcInv = pinv(W.scale{1}'*W.scale{1});
   for niterw=1:10
-    ch = wmodacorr2(ch,targetAcorr,W.scaleSq{1},W.scaleSqrt{1},epResVar(1),1,W.Na{1},W.ind{1},W.sz{1},W.scale{1});
+    if cmask(2)
+      ch = wmodacorr2(ch,targetAcorr,W.scaleSq{1},W.scaleSqrt{1},epResVar(1),1,W.Na{1},W.ind{1},W.sz{1},W.scale{1});
+    end
     ch = wmodmean2(ch,targetMHPR,W.scale{1},preCalcInv);
     if opts.debugging
       for iw=1:nW(1)
@@ -680,40 +714,43 @@ for niter=1:opts.nIters
     end
   end
 
-  for niterw=1:NiterSkew
-    [im skip] = wmodskew2(im,targetSkew,W.scale{1},W.sum{nsc},1,epPixSkew(nsc),1);
-    im = wmodmean2(im,targetMeans,W.scale{1},preCalcInv);
-    if opts.debugging
-      for iw=1:nW(1)
-        w = W.scale{1}(:,iw);
-        skewSNR(iw,niterw) = (targetSkew(iw) - wskew2(im,w))^2;
-      end
+  if cmask(1)
+    for niterw=1:NiterSkew
+      [im skip] = wmodskew2(im,targetSkew,W.scale{1},W.sum{nsc},1,epPixSkew(nsc),1);
+      im = wmodmean2(im,targetMeans,W.scale{1},preCalcInv);
+      if opts.debugging
+        for iw=1:nW(1)
+          w = W.scale{1}(:,iw);
+          skewSNR(iw,niterw) = (targetSkew(iw) - wskew2(im,w))^2;
+        end
       
-      axes(ax(5)); plot(skewSNR');
-      axes(ax(2)); imagesc(reshape(real(im),sqrt(length(im)),sqrt(length(im))));
-      axis image off; colormap gray; drawnow;
-    end
-  end
-  
-  for niterw=1:NiterKurt
-    [im skip] = wmodkurt2(im,targetKurt,W.scale{1},W.sum{nsc},1,epPixKurt(nsc),1);
-    im = wmodmean2(im,targetMeans,W.scale{1},preCalcInv);
-    if opts.debugging
-      for iw=1:nW(1)
-        w = W.scale{1}(:,iw);
-        kurtSNR(iw,niterw) = (targetKurt(iw) - wkurt2(im,w))^2;
+        axes(ax(5)); plot(skewSNR');
+        axes(ax(2)); imagesc(reshape(real(im),sqrt(length(im)),sqrt(length(im))));
+        axis image off; colormap gray; drawnow;
       end
-      
-      axes(ax(6)); plot(kurtSNR');
-      axes(ax(2)); imagesc(reshape(real(im),sqrt(length(im)),sqrt(length(im))));
-      axis image off; colormap gray; drawnow;
     end
+  
+    for niterw=1:NiterKurt
+      [im skip] = wmodkurt2(im,targetKurt,W.scale{1},W.sum{nsc},1,epPixKurt(nsc),1);
+      im = wmodmean2(im,targetMeans,W.scale{1},preCalcInv);
+      if opts.debugging
+        for iw=1:nW(1)
+          w = W.scale{1}(:,iw);
+          kurtSNR(iw,niterw) = (targetKurt(iw) - wkurt2(im,w))^2;
+        end
+      
+        axes(ax(6)); plot(kurtSNR');
+        axes(ax(2)); imagesc(reshape(real(im),sqrt(length(im)),sqrt(length(im))));
+        axis image off; colormap gray; drawnow;
+      end
+    end
+  
+    % clip to range
+    im(im>max(mx0)) = max(mx0);
+    im(im<min(mn0)) = min(mn0);
+  
   end
-  
-  % clip to range
-  im(im>max(mx0)) = max(mx0);
-  im(im<min(mn0)) = min(mn0);
-  
+
   im = reshape(im,pind(1,1),pind(1,2));
   tmp = prev_im;
   prev_im=im;
@@ -823,19 +860,28 @@ for niter=1:opts.nIters
     sz = size(params.snr.cousinRealCorr);
     params.snr.cousinRealCorrPlot = reshape(params.snr.cousinRealCorr,niter,sz(2)*sz(3));
     
-    axes(ax(3)); plot(params.snr.margl); title('pixel mrgls');
-    axes(ax(4)); plot(params.snr.magMeansPlot); title('mag means');
-    axes(ax(5)); plot(params.snr.autoCorrRealPlot); title('autocorr real');
-    axes(ax(6)); plot(params.snr.autoCorrMagPlot); title('autocorr mag');
-    axes(ax(7)); plot(params.snr.cousinMagCorrPlot); title('cousin mag corr');
-    axes(ax(8)); plot(params.snr.parentMagCorrPlot); title('parent mag corr');
-    axes(ax(9)); plot(params.snr.cousinRealCorrPlot); title('cousin real corr');
-    axes(ax(10)); plot(params.snr.parentRealCorrPlot); title('parent real corr');
+    axes(ax(3)); plot(params.snr.margl);
+    if cmask(1)
+      title('pixel mrgls');
+    else
+      title('pixel mrgls (skew/kurt not enforced)');
+    end
+    axes(ax(4)); plot(params.snr.magMeansPlot); title(constraintTitle('mag means',cmask(3)));
+    axes(ax(5)); plot(params.snr.autoCorrRealPlot); title(constraintTitle('autocorr real',cmask(2)));
+    axes(ax(6)); plot(params.snr.autoCorrMagPlot); title(constraintTitle('autocorr mag',cmask(3)));
+    axes(ax(7)); plot(params.snr.cousinMagCorrPlot); title(constraintTitle('cousin mag corr',cmask(3)));
+    axes(ax(8)); plot(params.snr.parentMagCorrPlot); title(constraintTitle('parent mag corr',cmask(3)));
+    axes(ax(9)); plot(params.snr.cousinRealCorrPlot); title(constraintTitle('cousin real corr',cmask(4)));
+    axes(ax(10)); plot(params.snr.parentRealCorrPlot); title(constraintTitle('parent real corr',cmask(4)));
     drawnow;
     
   end
 
 end
+end
 
-
-
+function label = constraintTitle(label,enabled)
+if ~enabled
+  label = [label ' (not enforced)'];
+end
+end

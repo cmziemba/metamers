@@ -59,6 +59,19 @@ function opts = metamerOpts(oim,varargin)
 % The input must contain both zero and one, with enough background/padding
 % that A has some exactly-zero pixels after blurring.
 %
+% opts = metamerOpts(oim,'cmask=[0 1 0 0]');
+% synthesizes using real spatial autocorrelations without matching magnitude
+% correlations or higher-order marginals. cmask is a four-element binary
+% row or column vector (default [1 1 1 1]):
+%   1 - pixel/lowpass skewness, kurtosis, and pixel range clipping
+%   2 - real spatial autocorrelations at all scales, including residuals
+%   3 - magnitude means and spatial/orientation/scale magnitude correlations
+%   4 - real cross-orientation/scale correlations (phase-related constraints)
+% Pixel mean/variance matching always remains active, along with reconstruction's
+% mean preservation and global residual variance rescaling. These switches
+% control explicit updates, not independence between statistics; initialization
+% and original-image blending remain unchanged.
+%
 % metamerOpts('Nsc=3','Nor=3')
 % uses only 3 scales and 2 orientations for V1 filters
 %
@@ -71,6 +84,7 @@ function opts = metamerOpts(oim,varargin)
 % Nor - number of orientations in V1 stage
 % randState - random seed state (empty to use clock)
 % nIters - synthesis iterations
+% cmask - grayscale synthesis statistic groups (four binary entries; see above)
 % windowType - window functions (radial, square, custom, or customPlusComplement)
 %              also customBlended (see above)
 % blurLevel - customBlended blur levels (nonnegative integer; default 3)
@@ -86,6 +100,9 @@ eval(evalargs(varargin))
 if ieNotDefined('printing'); printing = 1; end
 if ieNotDefined('verbose'); verbose = 1; end
 if ieNotDefined('debugging'); debugging = 0; end
+if ~exist('cmask','var'); cmask = ones(1,4); end
+validateattributes(cmask,{'numeric','logical'}, ...
+    {'real','finite','vector','numel',4,'binary'},'metamerOpts','cmask');
 
 if ieNotDefined('Na'); Na = 7; end
 if ieNotDefined('Nsc'); Nsc = 4; end
@@ -106,6 +123,7 @@ opts.nIters = nIters;
 opts.printing = printing;
 opts.debugging = debugging;
 opts.verbose = verbose;
+opts.cmask = reshape(cmask,1,4);
 
 opts.szx = size(oim,2);
 opts.szy = size(oim,1);
@@ -161,6 +179,10 @@ case 'customBlended'
       opts.szx,opts.szy,blurLevel,closingRadius);
 otherwise
   error('(metamerOpts) invalid window function setting');
+end
+
+if ~all(opts.cmask)
+  opts.saveFile = [opts.saveFile sprintf('_cmask%d%d%d%d',opts.cmask)];
 end
 
 if opts.verbose; fprintf('(metamerOpts) %s windows\n',opts.windows.windowType); end
