@@ -61,12 +61,29 @@ function opts = metamerOpts(oim,varargin)
 %
 % opts = metamerOpts(oim,'cmask=[0 1 0 0]');
 % synthesizes using real spatial autocorrelations without matching magnitude
-% correlations or higher-order marginals. cmask is a four-element binary
-% row or column vector (default [1 1 1 1]):
+% correlations or higher-order marginals. cmask is a five-element binary
+% row or column vector (default [1 1 1 1 0]):
 %   1 - pixel/lowpass skewness, kurtosis, and pixel range clipping
 %   2 - real spatial autocorrelations at all scales, including residuals
 %   3 - magnitude means and spatial/orientation/scale magnitude correlations
 %   4 - real cross-orientation/scale correlations (phase-related constraints)
+%   5 - oriented-band mean squared magnitudes (energy) only
+% Four-element masks are valid input and have a zero appended. Group 3 already
+% matches energy; group 5 adds updates only when group 3 is disabled. It adds
+% Nor*Nsc targets per region, excluding residuals. Energy is derived from the
+% existing magnitude variance and mean without matching either separately.
+% Whole-image band energy depends only on the power spectrum.
+%
+% [0 1 0 0 1] matches real autocorrelations plus band energies. This setting
+% approximates matching only the power spectrum within each window, corresponding
+% to matching only second-order statistics and creating "V1" metamers as opposed
+% to the "V2" metamers of the full model (cmask = [1 1 1 1 0]).
+%
+% acceleration=[] (default) selects 0.8 when all four original groups are
+% enabled, otherwise 0. This is resolved in metamerSynthesis, so editing cmask
+% after creating opts also updates the automatic choice. A numeric value
+% explicitly overrides the choice; valid values satisfy 0 <= acceleration < 1.
+% Acceleration changes the optimizer, not the target statistics.
 % Pixel mean/variance matching always remains active, along with reconstruction's
 % mean preservation and global residual variance rescaling. These switches
 % control explicit updates, not independence between statistics; initialization
@@ -84,7 +101,8 @@ function opts = metamerOpts(oim,varargin)
 % Nor - number of orientations in V1 stage
 % randState - random seed state (empty to use clock)
 % nIters - synthesis iterations
-% cmask - grayscale synthesis statistic groups (four binary entries; see above)
+% acceleration - [] for automatic choice; numeric [0,1) overrides it
+% cmask - grayscale synthesis statistic groups (four or five binary entries)
 % windowType - window functions (radial, square, custom, or customPlusComplement)
 %              also customBlended (see above)
 % blurLevel - customBlended blur levels (nonnegative integer; default 3)
@@ -100,9 +118,20 @@ eval(evalargs(varargin))
 if ieNotDefined('printing'); printing = 1; end
 if ieNotDefined('verbose'); verbose = 1; end
 if ieNotDefined('debugging'); debugging = 0; end
-if ~exist('cmask','var'); cmask = ones(1,4); end
+if ~exist('cmask','var'); cmask = [1 1 1 1 0]; end
 validateattributes(cmask,{'numeric','logical'}, ...
-    {'real','finite','vector','numel',4,'binary'},'metamerOpts','cmask');
+    {'real','finite','vector','binary'},'metamerOpts','cmask');
+if ~ismember(numel(cmask),[4 5])
+  error('metamerOpts:cmaskSize','cmask must have four or five entries.');
+end
+cmask = reshape(cmask,1,[]);
+if numel(cmask)==4; cmask = [cmask 0]; end
+
+if ~exist('acceleration','var'); acceleration = []; end
+if ~isempty(acceleration)
+  validateattributes(acceleration,{'numeric'},{'real','finite','scalar','>=',0,'<',1}, ...
+      'metamerOpts','acceleration');
+end
 
 if ieNotDefined('Na'); Na = 7; end
 if ieNotDefined('Nsc'); Nsc = 4; end
@@ -123,7 +152,8 @@ opts.nIters = nIters;
 opts.printing = printing;
 opts.debugging = debugging;
 opts.verbose = verbose;
-opts.cmask = reshape(cmask,1,4);
+opts.cmask = cmask;
+opts.acceleration = acceleration;
 
 opts.szx = size(oim,2);
 opts.szy = size(oim,1);
@@ -181,8 +211,14 @@ otherwise
   error('(metamerOpts) invalid window function setting');
 end
 
-if ~all(opts.cmask)
-  opts.saveFile = [opts.saveFile sprintf('_cmask%d%d%d%d',opts.cmask)];
+if opts.cmask(5)
+  opts.saveFile = [opts.saveFile '_cmask' sprintf('%d',opts.cmask)];
+elseif ~all(opts.cmask(1:4))
+  opts.saveFile = [opts.saveFile '_cmask' sprintf('%d',opts.cmask(1:4))];
+end
+
+if ~isempty(opts.acceleration) && opts.acceleration ~= 0.8*all(opts.cmask(1:4))
+  opts.saveFile = [opts.saveFile sprintf('_acc%g',opts.acceleration)];
 end
 
 if opts.verbose; fprintf('(metamerOpts) %s windows\n',opts.windows.windowType); end

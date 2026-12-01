@@ -16,9 +16,13 @@ function im = metamerSynthesis(params,seed,m,opts)
 %       or a seed image (2d matrix)
 % m: structure of window functions
 % opts: structure of options
-% opts.cmask: four binary entries selecting (1) higher-order marginals/range,
+% opts.cmask: five binary entries selecting (1) higher-order marginals/range,
 %   (2) real spatial autocorrelations, (3) magnitude statistics, and
-%   (4) real orientation/scale correlations. Default: all enabled.
+%   (4) real orientation/scale correlations, plus standalone oriented-band
+%   (5) energies. Default: [1 1 1 1 0].
+%   Four-entry masks have a zero appended. Group 5 acts only if 3 is off.
+% opts.acceleration: []/missing selects 0.8 if groups 1:4 are all on, else 0.
+%   A numeric coefficient in [0,1) overrides this automatic choice.
 %   See metamerOpts for group definitions. Mean/variance adjustments remain
 %   active; disabled groups are still measured by the debugging diagnostics.
 %
@@ -26,17 +30,30 @@ function im = metamerSynthesis(params,seed,m,opts)
 %
 % freeman, created 1/29/2009
 % freeman, released 3/8/2013
+% modified, ziemba 11/26
 %-----------------------------------------
 
-% If no cmask field, synthesize with all constraint groups enabled.
+% Preserve the original full synthesis when no cmask field is supplied.
 if isfield(opts,'cmask')
   cmask = opts.cmask;
 else
-  cmask = ones(1,4);
+  cmask = [1 1 1 1 0];
 end
 validateattributes(cmask,{'numeric','logical'}, ...
-    {'real','finite','vector','numel',4,'binary'},'metamerSynthesis','opts.cmask');
-cmask = reshape(cmask,1,4);
+    {'real','finite','vector','binary'},'metamerSynthesis','opts.cmask');
+if ~ismember(numel(cmask),[4 5])
+  error('metamerSynthesis:cmaskSize','cmask must have four or five entries.');
+end
+cmask = reshape(cmask,1,[]);
+if numel(cmask)==4; cmask = [cmask 0]; end
+
+if ~isfield(opts,'acceleration') || isempty(opts.acceleration)
+  acceleration = 0.8*all(cmask(1:4));
+else
+  acceleration = opts.acceleration;
+end
+validateattributes(acceleration,{'numeric'},{'real','finite','scalar','>=',0,'<',1}, ...
+    'metamerSynthesis','opts.acceleration');
 
 % set gradient rate parameters
 NiterperW = 2;
@@ -454,6 +471,24 @@ for niter=1:opts.nIters
     
     end
 
+    % Band energies without magnitude correlations or separate mean matching.
+    if ~cmask(3) && cmask(5)
+      for nor = 1:Nor
+        nband = (nsc-1)*Nor+nor+1;
+        ind = pyrBandIndices(pind,nband);
+        ch = pyr(ind);
+        targetEnergy = zeros(nW(nsc),1);
+        for iw = 1:nW(nsc)
+          ac = ace0.scale{nsc}.ori{nor}.mask{iw};
+          center = (size(ac)+1)/2;
+          targetEnergy(iw) = max(0,ac(center(1),center(2)) + ...
+              magMeans0.band{nband}(iw)^2);
+        end
+        mag = wmodbandenergy(abs(ch),targetEnergy,W.scale{nsc},NiterperW(nsc));
+        pyr(ind) = mag.*exp(1i*angle(ch));
+      end
+    end
+
     if cmask(4)
       % adjust cross-correlation of real and imaginary parts at other orientations/scales
       cousins = reshape(real(pyr(cousinInd)), [cousinSz Nor]);
@@ -755,8 +790,7 @@ for niter=1:opts.nIters
   tmp = prev_im;
   prev_im=im;
   change = im - tmp;
-  alpha = 0.8;
-  im = im + alpha*(change);
+  im = im + acceleration*(change);
   
   if opts.verbose; T = textWaitbar(T,niter/opts.nIters); end
 
