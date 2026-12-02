@@ -59,6 +59,27 @@ function opts = metamerOpts(oim,varargin)
 % The input must contain both zero and one, with enough background/padding
 % that A has some exactly-zero pixels after blurring.
 %
+% foregroundGrid=[nRows nCols] optionally partitions a custom foreground into
+% overlapping grid pools (default [1 1], one foreground window). Supported by
+% custom, customPlusComplement, and customBlended. For example:
+% opts = metamerOpts(oim,'windowType=customBlended','foregroundGrid=[2 2]');
+% opts.windows.customWindow = binaryMask;
+% The grid fits the nonzero mask bounds AFTER closing but BEFORE blurring;
+% blurLevel therefore does not change the grid geometry or cell selection.
+% overlap (default 0.5) sets the raised-cosine transition width as a fraction
+% of grid-cell spacing; valid values for a foreground grid are [0,1].
+% foregroundMinOverlap (default 0.05) discards cells whose mean peak-normalized
+% input-mask weight within those bounds is below this threshold. Their tails
+% are merged into the nearest retained pool, preserving the foreground sum.
+% At least the strongest cell is retained. Set the threshold to 0 to retain
+% every nonempty cell. The sum of foreground pools and any complement/third
+% window remain the same at every pyramid scale as with foregroundGrid=[1 1].
+% Foreground pools precede background pools. mkImMasks returns foregroundIndices,
+% complementIndex, backgroundIndex, and foregroundGridInfo (including the
+% retained count and each candidate cell's destination pool).
+% More pools constrain local image structure; perceptual scrambling is not
+% guaranteed to vary monotonically with the requested grid dimensions.
+%
 % opts = metamerOpts(oim,'cmask=[0 1 0 0]');
 % synthesizes using real spatial autocorrelations without matching magnitude
 % correlations or higher-order marginals. cmask is a five-element binary
@@ -107,6 +128,8 @@ function opts = metamerOpts(oim,varargin)
 %              also customBlended (see above)
 % blurLevel - customBlended blur levels (nonnegative integer; default 3)
 % closingRadius - customBlended closing disk radius in pixels (default 0)
+% foregroundGrid - custom foreground grid [rows columns] (default [1 1])
+% foregroundMinOverlap - minimum mean mask overlap per grid cell (default .05)
 %
 % freeman, 3/8/13
 % modified, ziemba 11/26
@@ -209,6 +232,27 @@ case 'customBlended'
       opts.szx,opts.szy,blurLevel,closingRadius);
 otherwise
   error('(metamerOpts) invalid window function setting');
+end
+
+customTypes = {'custom','customPlusComplement','customBlended'};
+if any(strcmp(windowType,customTypes))
+  if ~exist('foregroundGrid','var'); foregroundGrid = [1 1]; end
+  if ~exist('foregroundMinOverlap','var'); foregroundMinOverlap = 0.05; end
+  validateattributes(foregroundGrid,{'numeric'}, ...
+      {'real','finite','vector','numel',2,'integer','positive'},'metamerOpts','foregroundGrid');
+  validateattributes(foregroundMinOverlap,{'numeric'}, ...
+      {'real','finite','scalar','>=',0,'<=',1},'metamerOpts','foregroundMinOverlap');
+  opts.windows.foregroundGrid = reshape(foregroundGrid,1,2);
+  opts.windows.foregroundMinOverlap = foregroundMinOverlap;
+  if any(foregroundGrid>1)
+    validateattributes(overlap,{'numeric'}, ...
+        {'real','finite','scalar','>=',0,'<=',1},'metamerOpts','overlap');
+    opts.saveFile = [opts.saveFile sprintf('_fg%dx%d_ov%g_min%g', ...
+        opts.windows.foregroundGrid,overlap,foregroundMinOverlap)];
+  end
+elseif exist('foregroundGrid','var') || exist('foregroundMinOverlap','var')
+  error('metamerOpts:ForegroundGridWindowType', ...
+      'foregroundGrid and foregroundMinOverlap apply only to custom window types.');
 end
 
 if opts.cmask(5)

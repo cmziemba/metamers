@@ -13,6 +13,7 @@ function m = mkImMasks(opts)
 % m: structure containing window functions
 %
 % freeman, 12/25/2008
+% modified, ziemba 11/26
 %-----------------------------------------
 
 % grab some parameter values
@@ -54,6 +55,7 @@ case {'custom','customPlusComplement','customBlended'}
             'opts.windows.customWindow must contain at least one positive value.');
     end
     window = double(window);
+    gridReference = window;
     if strcmp(opts.windows.windowType,'customBlended')
         if any(window(:) ~= 0 & window(:) ~= 1)
             error('mkImMasks:NonbinaryCustomWindow', ...
@@ -68,6 +70,7 @@ case {'custom','customPlusComplement','customBlended'}
         if opts.windows.closingRadius > 0
             window = double(imclose(logical(window),strel('disk',opts.windows.closingRadius)));
         end
+        gridReference = window;
         window = blur(window,opts.windows.blurLevel);
         window = window/max(window(:));
         if ~any(window(:) == 0)
@@ -89,6 +92,20 @@ case {'custom','customPlusComplement','customBlended'}
     if strcmp(opts.windows.windowType,'customBlended')
         m.scale{1}.maskMat(3,:,:) = blur(double(window == 0),opts.windows.blurLevel);
     end
+    % Split only the foreground. Downsampling remains linear, so its sum
+    % and the unchanged background windows match the single-pool case.
+    grid = [1 1]; minOverlap = 0.05; gridOverlap = 0.5;
+    if isfield(opts.windows,'overlap'); gridOverlap = opts.windows.overlap; end
+    if isfield(opts.windows,'foregroundGrid'); grid = opts.windows.foregroundGrid; end
+    if isfield(opts.windows,'foregroundMinOverlap'); minOverlap = opts.windows.foregroundMinOverlap; end
+    [foreground,info] = mkCustomForeground(window,gridReference,grid, ...
+        gridOverlap,minOverlap);
+    m.scale{1}.maskMat = cat(1,foreground,m.scale{1}.maskMat(2:end,:,:));
+    m.foregroundGridInfo = info;
+    m.foregroundIndices = 1:info.nMasks;
+    m.complementIndex = []; m.backgroundIndex = [];
+    if ~strcmp(opts.windows.windowType,'custom'); m.complementIndex = info.nMasks+1; end
+    if strcmp(opts.windows.windowType,'customBlended'); m.backgroundIndex = info.nMasks+2; end
 end
 m.scale{1}.nMasks = size(m.scale{1}.maskMat,1);
 
